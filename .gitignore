@@ -1,78 +1,49 @@
-# files
+# ---- Secrets / env ----
+.env
+.env.*
+.env_runtime
+*.pem
+*.key
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.so
+venv/
+env/
+ENV/
+.venv/
+.venv_wsl/
+
+# ---- Data files ----
 *.nc
 *.grib2
 *.grib
-2026-03-demo-v0.6/get_variables/noaa/local_download/
+other-scripts/fix_s100/staging/
 
-
-# Node modules
+# ---- Node / Next.js ----
 node_modules/
-
-# Next.js build output
 .next/
 out/
-
-# Local env files
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
-# OS-specific
-.DS_Store
-Thumbs.db
-
-# VSCode settings
-.vscode/
-
-# pnpm
+dist/
 pnpm-lock.yaml
-
-# Log files
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Optional: IDE 관련
+# ---- Logs ----
+*.log
+*.out
+
+# ---- MongoDB dump ----
+dump/
+
+# ---- IDE / OS ----
+.vscode/
 .idea/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
-
-# Optional: TypeScript build artifacts
-dist/
-
-
-# Byte-compiled / optimized / DLL files
-__pycache__/
-*.py[cod]
-*.so
-
-# Virtual environment
-venv/
-env/
-ENV/
-
-# IDE/editor specific
-.vscode/
-.idea/
-
-# OS-specific
 .DS_Store
 Thumbs.db
-
-# Logs and outputs
-*.log
-*.out
-
-
-# MongoDB dump files (if any)
-dump/
-2026-05-demo-v0.7/.venv_wsl/
-2026-05-demo-v0.7/fix_s100/staging/
-
-
-2026-05-demo-v0.7/.env_runtime
-2026-05-demo-v0.7/.venv/

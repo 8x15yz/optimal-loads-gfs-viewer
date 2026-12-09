@@ -7,7 +7,7 @@ import json
 import os
 from pymongo import MongoClient
 
-MONGO_URI  = os.environ.get("MONGO_URI",  "mongodb+srv://8x15yz_db_user:3WprrHmmFJiWcVEr@cluster0.oirpleh.mongodb.net/?appName=Cluster0")
+MONGO_URI = os.environ["MONGO_URI"]
 MONGO_DB   = os.environ.get("MONGO_DB",   "optimal_loads")
 MONGO_S100_COL = os.environ.get("MONGO_S100_COL", "s100assets_metadata")
 
