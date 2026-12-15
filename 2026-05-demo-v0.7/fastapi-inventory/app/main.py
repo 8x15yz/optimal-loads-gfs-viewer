@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.cors import CORSMiddleware
 from app.ingestion import router as ingestion_router
+from app.ingestion_coverage import router as coverage_router
 
 from app.db import get_assets_collection, get_directories_collection, get_s100_assets_collection
 from app.api import router as api_router, meta_router, s100_router
@@ -103,10 +104,12 @@ app.include_router(api_router)
 
 # Internal / legacy routers: still served, but hidden from /docs (not part of the service specification)
 app.include_router(ingestion_router, include_in_schema=False)
+app.include_router(coverage_router, include_in_schema=False)
 app.include_router(meta_router, include_in_schema=False)
 app.include_router(s100_router, include_in_schema=False)
 app.include_router(latest_router, include_in_schema=False)
 app.include_router(monitoring_router, include_in_schema=False)
+
 
 # ---- CORS ----
 app.add_middleware(
@@ -620,5 +623,6 @@ async def robots_txt():
     return PlainTextResponse(
         "User-agent: *\n"
         "Disallow: /inventory\n"
+        "Disallow: /ingestion\n"
         "Disallow: /api/\n"
     )

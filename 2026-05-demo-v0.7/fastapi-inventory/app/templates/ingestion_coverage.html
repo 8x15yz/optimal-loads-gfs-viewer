@@ -1,0 +1,311 @@
+{% extends "base.html" %}
+{% block title %}Ingestion Coverage{% endblock %}
+{% block content %}
+
+<style>
+  .cov-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 24px;
+    background: linear-gradient(120deg, #fff, #eff8fd);
+  }
+  .cov-head h1 { margin: 0; font-size: 1.65rem; letter-spacing: -0.03em; }
+  .hint { margin: 6px 0 0; color: var(--muted); }
+  .cov-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .cov-controls select {
+    min-height: 40px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: 0 10px;
+    background: #fff;
+  }
+  .cov-controls label { display: flex; align-items: center; gap: 6px; font-weight: 800; }
+
+  .tabs { display: flex; gap: 8px; margin: 18px 0; overflow: auto; }
+  .tabs a {
+    min-height: 44px; padding: 10px 18px;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: #fff; font-weight: 900; white-space: nowrap;
+  }
+  .tabs a.active { border-color: var(--brand); background: var(--brand); color: #fff; }
+
+  .cov-layout {
+    display: grid;
+    grid-template-columns: auto auto minmax(320px, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .cov-panel { overflow: hidden; }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 16px 18px; border-bottom: 1px solid var(--line); background: #f8fbfd;
+  }
+  .panel-head h2 { margin: 0; font-size: 1.08rem; }
+  .panel-body { padding: 14px 18px 18px; }
+
+  /* 요약 칩 */
+  .sum-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    font-size: 0.82rem; font-weight: 900; border: 1px solid transparent;
+  }
+  .chip.zero { opacity: 0.38; }
+
+  /* 그리드 */
+  .cov-scroll { max-height: 72vh; overflow: auto; }
+  table.cov { border-collapse: separate; border-spacing: 3px; }
+  table.cov thead th {
+    position: sticky; top: 0; z-index: 1; background: #fff;
+    padding: 4px 2px; font-size: 0.78rem; color: var(--muted); font-weight: 900;
+  }
+  table.cov th.run-label {
+    text-align: left; white-space: nowrap; padding-right: 8px;
+    font-size: 0.82rem; font-weight: 800;
+  }
+  table.cov th.run-label .d { display: inline-block; width: 3.2em; color: #0b2a42; font-weight: 900; }
+  table.cov tr.day-start:not(:first-child) th,
+  table.cov tr.day-start:not(:first-child) td { border-top: 2px solid var(--line-strong); padding-top: 4px; }
+  table.cov tr.has-issue th.run-label { color: #c62828; }
+  td.ok-col { font-size: 0.78rem; color: var(--muted); padding-left: 6px; white-space: nowrap; }
+
+  .cell {
+    position: relative;
+    width: 40px; height: 30px;
+    border: 1px solid transparent; border-radius: 6px;
+    font-weight: 900; font-size: 0.95rem; line-height: 1;
+    cursor: pointer;
+  }
+  .cell .mark {
+    position: absolute; top: 1px; right: 3px;
+    font-size: 0.62rem; font-weight: 900;
+  }
+  .cell.selected { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+  /* 상태 색 (셀·칩·배지 공통) */
+  .st-success { background: #e3f4ec; color: #11855a; }
+  .st-failed  { background: #fde4e4; color: #c62828; border-color: #f3b4b4; }
+  .st-stale   { background: #fff1dc; color: #b25e00; border: 1px dashed #e0a352; }
+  .st-running { background: #e3f0fb; color: #075c90; }
+  .st-partial { background: #fff7d6; color: #8a6d00; border-color: #ecd77a; }
+  .st-missing {
+    background: repeating-linear-gradient(135deg, #f1f4f7 0 5px, #e2e8ee 5px 10px);
+    color: #4f5d6b; border: 1px dashed #9aa8b5;
+  }
+  .st-pending { background: #f6f8fa; color: #aab4be; }
+  .st-unknown { background: #eef1f4; color: #4f5d6b; }
+  .st-replayed { background: #efe9fb; color: #5b3fa8; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 0.8rem; color: var(--muted); }
+  .legend span.sw {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 22px; height: 18px; border-radius: 4px; font-weight: 900; margin-right: 4px;
+  }
+
+  /* 상세 패널 */
+  .detail { position: sticky; top: 12px; padding: 16px 18px; max-height: 86vh; overflow: auto; }
+  .detail h3 { margin: 0 0 8px; font-size: 1rem; word-break: break-all; }
+  .detail h4 { margin: 16px 0 8px; font-size: 0.9rem; }
+  .detail dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 12px 0 0; font-size: 0.84rem; }
+  .detail dt { color: var(--muted); font-weight: 800; }
+  .detail dd { margin: 0; word-break: break-all; }
+  .attempt { padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; }
+  .attempt-top { font-size: 0.8rem; font-weight: 800; margin-bottom: 6px; }
+  .small { font-size: 0.78rem; color: var(--muted); margin-top: 4px; word-break: break-all; }
+  .detail pre {
+    overflow: auto; padding: 10px; border-radius: var(--radius);
+    background: #102033; color: #d7f1ff; white-space: pre-wrap; font-size: 0.76rem; margin: 6px 0 0;
+  }
+  .empty {
+    padding: 24px; border: 1px dashed var(--line-strong); border-radius: var(--radius);
+    color: var(--muted); text-align: center;
+  }
+
+  @media (max-width: 1280px) {
+    .cov-layout { grid-template-columns: auto auto; }
+    .detail { grid-column: 1 / -1; position: static; max-height: none; }
+  }
+  @media (max-width: 860px) {
+    .cov-head { flex-direction: column; }
+    .cov-layout { grid-template-columns: 1fr; }
+  }
+</style>
+
+{% set SYMBOL = {
+  "success": "✓", "failed": "✕", "stale": "!", "running": "▶",
+  "partial": "~", "missing": "?", "pending": "·", "unknown": "–"
+} %}
+
+<main class="page-shell">
+  <section class="cov-head panel">
+    <div>
+      <h1>Ingestion Coverage</h1>
+      <p class="hint">
+        Run (UTC) × variable status for the last {{ days }} days · generated {{ generated_at }}<br>
+        stale = running with no update for {{ stale_minutes }}+ min ·
+        ↺ = re-collected (trigger: {{ replay_triggers|join(", ") }})
+      </p>
+    </div>
+    <form class="cov-controls" method="get" action="/ingestion/coverage">
+      <select name="days" aria-label="days">
+        {% for d in [3, 7, 14, 30, 60] %}
+          <option value="{{ d }}" {% if d == days %}selected{% endif %}>Last {{ d }} days</option>
+        {% endfor %}
+      </select>
+      <label><input type="checkbox" name="only_issues" value="true" {% if only_issues %}checked{% endif %}> Issues only</label>
+      <button class="btn btn-primary" type="submit">Apply</button>
+    </form>
+  </section>
+
+  <nav class="tabs" aria-label="Ingestion sections">
+    <a href="/ingestion">Runs</a>
+    <a class="active" href="/ingestion/coverage">Coverage</a>
+    <a href="/api/ingestion/coverage?days={{ days }}{% if only_issues %}&only_issues=true{% endif %}">Coverage API</a>
+  </nav>
+
+  <div class="cov-layout">
+    {% for p in panels %}
+      <section class="cov-panel panel" id="{{ p.source }}">
+        <div class="panel-head">
+          <h2>{{ p.label }}</h2>
+          <span class="run-meta mono" style="color:var(--muted); font-size:0.8rem;">lag {{ p.ready_lag_hours }}h</span>
+        </div>
+        <div class="panel-body">
+          <div class="sum-row">
+            {% for st in ["missing", "stale", "failed", "partial", "running"] %}
+              {% set n = p.summary.get(st, 0) %}
+              <span class="chip st-{{ st }}{% if n == 0 %} zero{% endif %}">{{ SYMBOL[st] }} {{ st }} {{ n }}</span>
+            {% endfor %}
+            <span class="chip st-replayed{% if p.summary.replayed == 0 %} zero{% endif %}">↺ re-collected {{ p.summary.replayed }}</span>
+          </div>
+
+          {% if p.rows %}
+            <div class="cov-scroll">
+              <table class="cov">
+                <thead>
+                  <tr>
+                    <th></th>
+                    {% for v in p.variables %}<th class="mono">{{ v }}</th>{% endfor %}
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for r in p.rows %}
+                    <tr class="{% if r.is_day_start %}day-start{% endif %}{% if r.has_issue %} has-issue{% endif %}">
+                      <th class="run-label mono"><span class="d">{% if r.is_day_start %}{{ r.date }}{% endif %}</span>{{ r.cycle }}</th>
+                      {% for c in r.cells %}
+                        <td>
+                          <button type="button"
+                                  class="cell st-{{ c.status }}"
+                                  data-id="{{ c.id }}"
+                                  data-status="{{ c.status }}"
+                                  title="{{ c.variable }} · {{ r.run_time_utc }} · {{ c.status }}{% if c.attempts > 1 %} · attempts {{ c.attempts }}{% endif %}{% if c.replayed %} · re-collected{% endif %}">
+                            {{ SYMBOL.get(c.status, "–") }}
+                            {% if c.replayed %}<span class="mark">↺</span>{% elif c.attempts > 1 %}<span class="mark">×{{ c.attempts }}</span>{% endif %}
+                          </button>
+                        </td>
+                      {% endfor %}
+                      <td class="ok-col mono">{{ r.ok }}/{{ r.due }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <div class="empty">No runs{% if only_issues %} with issues{% endif %} in this range.</div>
+          {% endif %}
+        </div>
+      </section>
+    {% endfor %}
+
+    <aside class="detail panel" id="cell-detail" aria-live="polite">
+      <div class="empty">Click a cell to see attempts, counters and errors.</div>
+      <div class="legend">
+        {% for st in ["success", "running", "partial", "failed", "stale", "missing", "pending"] %}
+          <span><span class="sw st-{{ st }}">{{ SYMBOL[st] }}</span>{{ st }}</span>
+        {% endfor %}
+        <span><span class="sw st-replayed">↺</span>re-collected</span>
+        <span><span class="sw st-unknown">×n</span>attempts</span>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<script type="application/json" id="cov-details">{{ details_json|safe }}</script>
+<script>
+(function () {
+  let details = {};
+  try { details = JSON.parse(document.getElementById("cov-details").textContent || "{}"); } catch (e) {}
+  const box = document.getElementById("cell-detail");
+
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  };
+  const kv = (dl, k, v) => {
+    if (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) return;
+    dl.appendChild(el("dt", null, k));
+    dl.appendChild(el("dd", "mono", typeof v === "object" ? JSON.stringify(v) : v));
+  };
+
+  function render(btn) {
+    document.querySelectorAll(".cell.selected").forEach((b) => b.classList.remove("selected"));
+    btn.classList.add("selected");
+
+    const [source, run, variable] = btn.dataset.id.split("|");
+    const status = btn.dataset.status;
+    const d = details[btn.dataset.id];
+
+    box.replaceChildren();
+    box.appendChild(el("h3", "mono", `${source.toUpperCase()} · ${variable} · ${run}`));
+    box.appendChild(el("span", "chip st-" + status, status));
+
+    if (!d) {
+      box.appendChild(el("p", "hint", status === "missing"
+        ? "No run record. The collector never started this run + variable (or the record was removed)."
+        : "Not due yet — still within the expected availability lag."));
+      return;
+    }
+
+    const dl = el("dl", "kv");
+    if (d.stale_for_min !== null && d.stale_for_min !== undefined) kv(dl, "stale for", `${d.stale_for_min} min (raw: ${d.raw_status})`);
+    kv(dl, "stream", d.stream);
+    kv(dl, "attempts", d.attempts_cnt);
+    kv(dl, "trigger (last)", d.trigger_last);
+    kv(dl, "triggers seen", d.triggers_seen.join(", "));
+    kv(dl, "started", d.started_at_last);
+    kv(dl, "finished", d.finished_at_last);
+    kv(dl, "duration (s)", d.duration_sec_last);
+    kv(dl, "updated", d.updated_at);
+    kv(dl, "counters (last)", d.counters_last);
+    kv(dl, "counters (total)", d.counters_total);
+    box.appendChild(dl);
+
+    const atts = d.attempts || [];
+    box.appendChild(el("h4", null, `Attempts (latest ${atts.length} of ${d.attempts_cnt})`));
+    if (!atts.length) box.appendChild(el("p", "hint", "No attempt history stored."));
+    atts.slice().reverse().forEach((a, i) => {
+      const card = el("div", "attempt");
+      card.appendChild(el("div", "attempt-top mono",
+        `#${d.attempts_cnt - i} · ${a.trigger || "-"} · ${a.started_at || "-"} → ${a.finished_at || "…"}`));
+      if (a.status) card.appendChild(el("span", "chip st-" + String(a.status).toLowerCase(), a.status));
+      if (a.duration_sec !== null && a.duration_sec !== undefined && a.duration_sec !== "") card.appendChild(el("div", "small", `duration ${a.duration_sec}s`));
+      if (a.counters) card.appendChild(el("div", "small mono", JSON.stringify(a.counters)));
+      if (a.errors && a.errors.length) {
+        const more = a.errors_total > a.errors.length ? ` (showing ${a.errors.length})` : "";
+        card.appendChild(el("div", "small", `errors ${a.errors_total}${more}`));
+        card.appendChild(el("pre", "mono", a.errors.join("\n\n")));
+      }
+      box.appendChild(card);
+    });
+  }
+
+  document.querySelectorAll(".cell").forEach((b) => b.addEventListener("click", () => render(b)));
+})();
+</script>
+
+{% endblock %}
