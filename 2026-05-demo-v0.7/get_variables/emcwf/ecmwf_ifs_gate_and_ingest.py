@@ -119,6 +119,12 @@ def main():
             run_dt = find_latest_available_run(client, candidates, args.require_all_gates, work)
     finally:
         signal.alarm(0)
+    # Emit the selected UTC run to the scheduler. No MongoDB dependency in Gate.
+    if metrics_dir := os.getenv("WEATHER_METRIC_DIR"):
+        try:
+            (Path(metrics_dir) / "gate").write_text(iso_z(run_dt) if run_dt else "-")
+        except OSError:
+            pass
     if not run_dt:
         print(f"⏳ gate not opened yet. now={iso_z(now)} candidates={[iso_z(x) for x in candidates]}")
         return

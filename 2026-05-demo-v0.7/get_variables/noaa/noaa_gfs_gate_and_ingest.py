@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys  # ← 이 줄 추가!
 import time
@@ -115,6 +116,12 @@ def main() -> None:
             break
         time.sleep(args.polite_wait_sec)
 
+    # Emit the selected UTC run to the scheduler. No MongoDB dependency in Gate.
+    if metrics_dir := os.getenv("WEATHER_METRIC_DIR"):
+        try:
+            (Path(metrics_dir) / "gate").write_text(iso_z(chosen) if chosen else "-")
+        except OSError:
+            pass
     if not chosen:
         print("[gate] ❌ no available run found in lookback window.")
         return

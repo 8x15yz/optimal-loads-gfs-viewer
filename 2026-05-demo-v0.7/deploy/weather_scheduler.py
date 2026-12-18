@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
+from scheduler_metrics import Trace, utc
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCKS = {
     "shared": "/tmp/weather_ingestion.lock",
@@ -92,45 +94,74 @@ def run(model):
         ECMWF_LOCAL_STORAGE_MODE=os.getenv("ECMWF_LOCAL_STORAGE_MODE") or "temp",
         IFS_AUTO_BACKFILL="1",
     )
-    with lock("shared") as shared:
-        if shared is None:
-            return 0
-        with lock(model) as local:
-            if local is None:
+    trace = Trace(model, end)
+    try:
+        with lock("shared") as shared:
+            trace.lock.update(acquired=shared is not None, checked_at=utc())
+            trace.setup(env)
+            if shared is None:
+                trace.skip("shared_lock_busy")
                 return 0
-            result = subprocess.run(
-                regular_command(model), cwd=ROOT, env=env, check=False, pass_fds=(shared, local)
-            ).returncode
-        # IFS status 3 means partial. A failure or timeout is not a free slot.
-        if result != 0 and not (model == "ifs" and result == 3):
-            print(f"skip: {model} exited {result}")
-            return result
-        if end - time.time() < 30:
-            print("skip: no backfill budget")
-            return result
-        with lock("ifs") as ifs:
-            if ifs is None:
+            with lock(model) as local:
+                trace.lock["model_acquired"] = local is not None
+                if local is None:
+                    trace.skip("model_lock_busy")
+                    return 0
+                trace.regular["status"] = "starting"
+                trace.persist()
+                trace.regular.update(status="running", started_at=utc())
+                started = time.monotonic()
+                result = subprocess.run(
+                    regular_command(model), cwd=ROOT, env=env, check=False, pass_fds=(shared, local)
+                ).returncode
+                trace.regular_end(result, time.monotonic() - started)
+            if result != 0 and not (model == "ifs" and result == 3):
+                print(f"skip: {model} exited {result}")
+                trace.skip("regular_exit")
                 return result
-            # Worker yields 20s early. SIGTERM and SIGKILL are last resorts.
-            remain = int(end - time.time())
-            if remain < 30:
+            if end - time.time() < 30:
+                print("skip: no backfill budget")
+                trace.skip("no_budget")
                 return result
-            cmd = [
-                "timeout",
-                "--verbose",
-                "--kill-after=5s",
-                f"{remain - 6}s",
-                sys.executable,
-                "-u",
-                "./get_variables/emcwf/backfill_worker.py",
-                "--until",
-                str(end),
-                "--lock-fd",
-                str(shared),
-            ]
-            code = subprocess.run(cmd, cwd=ROOT, env=env, check=False, pass_fds=(shared, ifs)).returncode
-            print(f"regular={result} backfill={code}")
-            return code or result
+            with lock("ifs") as ifs:
+                trace.lock["backfill_acquired"] = ifs is not None
+                if ifs is None:
+                    trace.skip("ifs_lock_busy")
+                    return result
+                available = end - time.time()
+                remain = int(available)
+                if remain < 30:
+                    trace.skip("no_budget")
+                    return result
+                cmd = [
+                    "timeout",
+                    "--verbose",
+                    "--kill-after=5s",
+                    f"{remain - 6}s",
+                    sys.executable,
+                    "-u",
+                    "./get_variables/emcwf/backfill_worker.py",
+                    "--until",
+                    str(end),
+                    "--lock-fd",
+                    str(shared),
+                ]
+                trace.backfill.update(
+                    status="running", started_at=utc(), available_seconds=round(available, 3)
+                )
+                started = time.monotonic()
+                code = subprocess.run(
+                    cmd, cwd=ROOT, env=env, check=False, pass_fds=(shared, ifs)
+                ).returncode
+                trace.worker_end(code, time.monotonic() - started)
+                print(f"regular={result} backfill={code}")
+                return code or result
+    except BaseException as err:
+        trace.doc["exception_type"] = type(err).__name__
+        trace.doc["status"] = "error"
+        raise
+    finally:
+        trace.close()
 
 
 if __name__ == "__main__":
