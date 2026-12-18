@@ -1,0 +1,112 @@
+  const byId = id => document.getElementById("bf-" + id);
+  const api = "/api/ingestion/backfill";
+  const selected = new Set();
+  const active = new Map();
+  const cells = [...document.querySelectorAll("#ecmwf button.cell")];
+  const eligible = b => ["missing","partial","failed","stale"].includes(b.dataset.status)
+    && ["10u","10v","swh","mwp","mwd"].includes(b.dataset.id.split("|")[2])
+    && !active.has(b.dataset.id);
+  let picking = false, busy = false, loaded = false, reading = false;
+  const label = iso => iso.slice(0,10) + " " + iso.slice(11,13) + "Z";
+  function controls() {
+    for (const b of cells) {
+      const id = b.dataset.id;
+      if (!eligible(b)) selected.delete(id);
+      if (picking && eligible(b)) b.setAttribute("aria-pressed", String(selected.has(id)));
+      else b.removeAttribute("aria-pressed");
+      if (active.has(id)) b.dataset.queue = active.get(id).status;
+      else delete b.dataset.queue;
+      b.dataset.picked = selected.has(id) ? "yes" : "no";
+    }
+    document.getElementById("ecmwf").classList.toggle("selecting",picking);
+    byId("mode").disabled = !loaded || busy;
+    byId("mode").textContent = picking ? "Done selecting" : "Select IFS cells";
+    byId("mode").setAttribute("aria-pressed", String(picking));
+    byId("submit").textContent = "Queue selected (" + selected.size + ")";
+    byId("submit").disabled = !loaded || busy || !selected.size;
+    byId("clear").disabled = busy || !selected.size;
+    byId("selection").textContent = [...selected].map(id => {
+      const [,run,v] = id.split("|"); return label(run) + " " + v;
+    }).join("  ·  ");
+  }
+  function notice(text, error=false) {
+    byId("msg").textContent = text;
+    byId("msg").dataset.error = error ? "1" : "0";
+  }
+  function choose(b) {
+    if (!picking || busy || !eligible(b)) return;
+    const id = b.dataset.id;
+    if (selected.has(id)) selected.delete(id);
+    else if (selected.size < 100) selected.add(id);
+    else return notice("Select up to 100 cells per request.",true);
+    notice("");
+    controls();
+  }
+  byId("mode").onclick = () => { picking = !picking; controls(); };
+  byId("clear").onclick = () => { selected.clear(); controls(); };
+  function fill(data) {
+    active.clear();
+    const rows = byId("rows");
+    rows.replaceChildren();
+    for (const j of [...data.active,...data.recent]) {
+      const complete = j.status === "completed";
+      if (!complete) active.set(["ecmwf",j.run_time_utc,j.variable].join("|"),j);
+      const row = el("tr");
+      const p = complete ? "—" : j.run_time_utc === data.latest ? "P1" : "P2";
+      const when = j.next_retry_at || "";
+      const later = j.status === "queued" && Date.parse(when + (/[Z+]/.test(when)?"":"Z")) > Date.now();
+      const count = ["00","12"].includes(j.run_time_utc.slice(11,13)) ? 85 : 49;
+      for (const value of [p,label(j.run_time_utc),j.variable,j.request_origin,later?"retry wait":j.status])
+        row.append(el("td",null,value));
+      const cell = el("td",null,"Awaiting scan");
+      if (Array.isArray(j.remaining_steps)) {
+        const bar = el("progress");
+        bar.max = count; bar.value = count - j.remaining_steps.length;
+        cell.replaceChildren(bar,document.createTextNode(bar.value + " / " + count));
+        cell.title = "Remaining hours: " + j.remaining_steps.join(", ");
+      }
+      row.append(cell,el("td",null,j.last_stop_reason || "—"),el("td",null,later?when.slice(0,19).replace("T"," "):"—"));
+      rows.append(row);
+    }
+    const n = data.active.filter(j => j.status === "running").length;
+    byId("summary").textContent = "Queue · " + n + " running · " + (active.size-n) + " waiting · " +
+      data.recent.length + " recently completed" + (data.latest?"  /  Latest IFS " + label(data.latest):"");
+    loaded = true;
+    byId("alert").textContent = "";
+    controls();
+  }
+  async function refresh() {
+    if (reading) return;
+    reading = true;
+    try {
+      const res = await fetch(api,{cache:"no-store",signal:AbortSignal.timeout(12000)});
+      if (!res.ok) throw Error();
+      fill(await res.json());
+    } catch {
+      loaded = false;
+      byId("alert").textContent = "Queue unavailable. Retrying in 15 seconds.";
+      controls();
+    } finally {reading = false;}
+  }
+  byId("submit").onclick = async () => {
+    if (busy || !selected.size) return;
+    busy = true;
+    controls();
+    const items = [...selected].map(id => {
+      const [,run_time_utc,variable] = id.split("|");
+      return {model:"ifs",run_time_utc,variable};
+    });
+    try {
+      const res = await fetch(api,{method:"POST",headers:{"Content-Type":"application/json","X-Ingestion-Action":"1"},
+        body:JSON.stringify({items}),signal:AbortSignal.timeout(30000)});
+      const data = await res.json();
+      if (!res.ok) throw Error(typeof data.detail === "string" ? data.detail : "Check your selection and reload.");
+      const n = data.items.filter(i => i.result === "registered").length;
+      notice(n + " queued · " + (data.items.length - n) + " already active");
+      selected.clear(); picking = false;
+      byId("details").open = true;
+    } catch(e) {notice("Check queue before retrying. " + e.message,true);}
+    finally {await refresh(); busy = false; controls();}
+  };
+  refresh();
+  setInterval(() => { if (!busy && !document.hidden) refresh(); },15000);

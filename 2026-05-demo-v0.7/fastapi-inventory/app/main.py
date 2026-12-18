@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.cors import CORSMiddleware
+from app.ingestion_backfill import router as backfill_router
 from app.ingestion import router as ingestion_router
 from app.ingestion_coverage import router as coverage_router
 
@@ -103,6 +104,7 @@ async def root_en(request: Request):
 app.include_router(api_router)
 
 # Internal / legacy routers: still served, but hidden from /docs (not part of the service specification)
+app.include_router(backfill_router, include_in_schema=False)
 app.include_router(ingestion_router, include_in_schema=False)
 app.include_router(coverage_router, include_in_schema=False)
 app.include_router(meta_router, include_in_schema=False)

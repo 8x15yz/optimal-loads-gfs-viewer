@@ -5,18 +5,19 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Request, Query, Form
+from app.ingestion_access import operator
+from fastapi import APIRouter, Depends, Request, Query, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.db import get_ingestion_control_collection, get_ingestion_runs_collection, get_s100_assets_collection
 
 # ✅ 두 모델의 control doc ID
-CONTROL_DOC_ID_ECMWF = os.getenv("CONTROL_DOC_ID_ECMWF", "ecmwf_ifs_ingestion")
+CONTROL_DOC_ID_ECMWF = os.getenv("CONTROL_DOC_ID_ECMWF", os.getenv("CONTROL_DOC_ID", "ecmwf_ifs_ingestion"))
 CONTROL_DOC_ID_NOAA = os.getenv("CONTROL_DOC_ID_NOAA", "noaa_gfs_ingestion")
 
 templates = Jinja2Templates(directory="app/templates")
-router = APIRouter(tags=["ingestion"])
+router = APIRouter(tags=["ingestion"], dependencies=[Depends(operator)])
 
 
 def _fmt_dt(v: Any) -> str:
@@ -237,8 +238,9 @@ async def ingestion_page(
     s100_stats = await _get_s100_stats(latest_run_utc_noaa)
 
     return templates.TemplateResponse(
-        "ingestion.html",
-        {
+        headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
+        name="ingestion.html",
+        request=request, context={
             "request": request,
             "active_nav": "ingestion",
             

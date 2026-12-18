@@ -1,0 +1,51 @@
+<style>
+  .bf { padding: 16px 18px; margin-bottom: 18px; }
+  .bf-tools { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .bf-title { flex:1 1 290px; }
+  .bf-title h2 { margin:0; font-size:1.08rem; }
+  .bf .btn-primary:hover { background:#065989; }
+  .bf .btn:disabled { background:#f3f6f9; border-color:#d7e4ef; color:#60748a; cursor:default; }
+  .bf details { border-top:1px solid var(--line); padding-top:10px; margin-top:12px; }
+  .bf summary { font-weight:700; font-size:.88rem; cursor:pointer; color:var(--brand); }
+  .bf-list { overflow:auto; max-height:270px; }
+  .bf table { width:100%; text-align:left; font-size:.84rem; white-space:nowrap; border-collapse:collapse; }
+  .bf td,.bf th { padding:6px 12px 6px 0; border-bottom:1px solid var(--line); }
+  .bf th { color:var(--muted); background:white; position:sticky; top:0; }
+  .bf progress { width:68px; vertical-align:middle; accent-color:var(--green); margin-right:7px; }
+  #bf-msg { margin:6px 0 0; font-size:.87rem; color:var(--green); }
+  #bf-msg[data-error="1"], #bf-alert { color:var(--red); }
+  #bf-msg:empty,#bf-alert:empty { display:none; }
+  .cell[data-picked="yes"] { background:var(--brand); color:white; border:2px solid #064b75; }
+  .cell[data-picked="yes"]::before { content:"✓"; position:absolute; left:2px; top:1px; font-size:10px; }
+  .cell[data-queue]::after { content:""; position:absolute; bottom:2px; left:3px; width:7px; height:7px; background:#8056bc; border-radius:50%; }
+  .cell[data-queue="running"]::after { background:#008a85; }
+  #ecmwf.selecting .cell:not([aria-pressed]) { opacity:.48; }
+  .bf .hint { font-size:.86rem; }
+  #bf-selection { font-size:.82rem; color:var(--muted); overflow:auto; max-height:78px; }
+  .cov-layout > * { min-width:0; }
+  @media(max-width:860px){.cov-layout {grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="panel bf" aria-label="IFS recovery">
+  <div class="bf-tools">
+    <div class="bf-title">
+      <h2>IFS backfill</h2>
+      <p id="bf-help" class="hint">Select missing, partial, failed or stale IFS cells to request recovery.</p>
+    </div>
+    <button type="button" class="btn btn-soft" id="bf-mode" aria-pressed="false" disabled>Select IFS cells</button>
+    <button type="button" class="btn" id="bf-clear" disabled>Clear</button>
+    <button type="button" class="btn btn-primary" id="bf-submit" disabled>Queue selected (0)</button>
+  </div>
+  <div id="bf-selection"></div>
+  <div id="bf-msg" role="status"></div>
+  <div id="bf-alert" role="alert"></div>
+  <details id="bf-details">
+    <summary id="bf-summary">Loading queue…</summary>
+    <p class="hint">P1 follows the latest stored IFS cycle. Purple dots indicate queued jobs, teal dots indicate running jobs. Queue updates every 15s. Reload Coverage for new collection results.</p>
+    <div class="bf-list">
+      <table>
+        <thead><tr><th>Priority</th><th>Run (UTC)</th><th>Variable</th><th>Request</th><th>Queue status</th><th>Verified steps</th><th>Last stop</th><th>Retry after (UTC)</th></tr></thead>
+        <tbody id="bf-rows"></tbody>
+      </table>
+    </div>
+  </details>
+</section>

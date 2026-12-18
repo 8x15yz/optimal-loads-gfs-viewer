@@ -39,3 +39,8 @@ async def get_packages_collection():
 
 async def get_request_logs_collection():
     return _db[os.getenv("MONGO_REQUEST_LOGS_COL", "request_logs")]
+
+
+def backfill_database():
+    """Sync PyMongo delegate for FastAPI's thread-pooled def routes only."""
+    return _db.delegate

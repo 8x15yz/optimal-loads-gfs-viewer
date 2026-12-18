@@ -21,6 +21,10 @@ def main():
             print(name, version(name))
         except PackageNotFoundError:
             errors.append(f"not installed: {name}")
+    for module in ("deploy/weather_scheduler.py", "get_variables/emcwf/backfill_bridge.py",
+                   "get_variables/emcwf/backfill_worker.py", "fastapi-inventory/app/backfill_queue.py"):
+        if not Path(module).is_file():
+            errors.append(f"missing C scheduler module: {module}")
     for tool in ("flock", "timeout"):
         if not shutil.which(tool):
             errors.append(f"missing {tool}")
@@ -65,6 +69,7 @@ def main():
             db = client[os.getenv("MONGO_DB", "optimal_loads")]
             db.command("ping")
             for var, default in (("MONGO_COL","assets_metadata"), ("MONGO_DIR_COL","directories"),
+                                 ("MONGO_BACKFILL_COL","ingestion_backfill_queue"),
                                  ("MONGO_RUNS_COL","ingestion_runs"), ("MONGO_CONTROL_COL","ingestion_control")):
                 db[os.getenv(var, default)].find_one({}, {"_id": 1})
         print("Mongo ping + read OK")

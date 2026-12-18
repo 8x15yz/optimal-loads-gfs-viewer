@@ -18,14 +18,15 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query, Request
+from app.ingestion_access import operator
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from app.db import get_ingestion_runs_collection
 
 templates = Jinja2Templates(directory="app/templates")
-router = APIRouter(tags=["ingestion"])
+router = APIRouter(tags=["ingestion"], dependencies=[Depends(operator)])
 
 # ==================== 설정 ====================
 
@@ -337,8 +338,9 @@ async def coverage_page(
     details_json = json.dumps(_jsonable(details), ensure_ascii=False).replace("</", "<\\/")
 
     return templates.TemplateResponse(
-        "ingestion_coverage.html",
-        {
+        headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY"},
+        name="ingestion_coverage.html",
+        request=request, context={
             "request": request,
             "active_nav": "ingestion",
             "panels": panels,

@@ -729,6 +729,7 @@ def start_var_run_log(
     steps: list[int],
     trigger: str,
     worker_id: Optional[str] = None,
+    reconcile: bool = False,
 ) -> tuple[str, str, datetime]:
     """
     변수별 run 로그 attempt 시작.
@@ -784,6 +785,7 @@ def start_var_run_log(
                 "attempt_id_last": attempt_id,
                 "worker_id": worker_id,
                 "trigger_last": trigger,
+                "backfill_check": reconcile,
                 "schedule": {"max_step": max_step, "steps_cnt": len(steps)},
                 "started_at_last": now,
                 "finished_at_last": None,
@@ -855,6 +857,7 @@ def finish_var_run_log(
             "duration_sec_last": dur,
             "counters_last": counters,
             "notes_last": notes,
+            **({"backfill_check": False} if status == "success" else {}),
 
             # 참고용: 마지막 시도 트리거, started는 start에서 이미 set
         },
@@ -1071,6 +1074,7 @@ class VariablePass:
         log_id, attempt_id, started = start_var_run_log(
             run_dt=self.run, stream=self.stream, var=self.param, dataset_code=PRODUCT_CODE,
             max_step=self.maximum, steps=self.steps, trigger=job.args.trigger, worker_id=job.worker,
+            reconcile=job.auto_backfill,
         )
         job.open_attempt = True
         try:
@@ -1196,6 +1200,11 @@ class Job:
     def __init__(self, args, guard, worker, deadline, work):
         self.args, self.guard, self.worker = args, guard, worker
         self.work, self.deadline = work, deadline
+        self.auto_backfill = (
+            args.trigger == "cron" and not args.test_mode and not args.no_s3 and not args.no_mongo
+            and args.max_step is None and args.max_step_long == 360 and args.max_step_short == 144
+            and os.getenv("IFS_AUTO_BACKFILL") == "1"
+        )
         self.results = {}
         self.open_attempt = False
         self.client = runtime.make_client(Client, args, MODEL, RESOL)
@@ -1227,8 +1236,9 @@ class Job:
             if not retry.can_retry():
                 print(f"retry deferred: insufficient budget run={iso_z(run)} var={param}")
                 break
-            retry.run_pass()
+            pending[param] = retry.run_pass()
             self.results[(run, param)] = retry.status()
+        return {var: steps for var, steps in pending.items() if steps}
 
 
 def main():
@@ -1335,7 +1345,17 @@ def run_ingestion(args, guard):
             results = job.results
             for run in run_list:
                 current = iso_z(run)
-                job.collect(run)
+                pending = job.collect(run)
+                # The scheduler opts in. Never enqueue a replay, test or reduced step schedule.
+                if job.auto_backfill and pending:
+                    try:
+                        from backfill_bridge import register_pending
+                        print("backfill enqueue", register_pending(mongo[MONGO_DB], current, pending))
+                    except Exception as err:
+                        # The completed attempt already records notes_last.remaining_steps.
+                        # Reconciliation by the next worker can safely replay this insert.
+                        print(f"backfill enqueue failed run={current} {type(err).__name__}",
+                              file=sys.stderr)
             guard.check()
         guard.check()
         overall = ("success" if all(s == "success" for s in results.values()) else

@@ -165,6 +165,7 @@
     <a href="/api/ingestion/coverage?days={{ days }}{% if only_issues %}&only_issues=true{% endif %}">Coverage API</a>
   </nav>
 
+  {% include "ingestion_queue.html" %}
   <div class="cov-layout">
     {% for p in panels %}
       <section class="cov-panel panel" id="{{ p.source }}">
@@ -252,7 +253,9 @@
     dl.appendChild(el("dd", "mono", typeof v === "object" ? JSON.stringify(v) : v));
   };
 
+  {% include "ingestion_queue_script.html" %}
   function render(btn) {
+    choose(btn);
     document.querySelectorAll(".cell.selected").forEach((b) => b.classList.remove("selected"));
     btn.classList.add("selected");
 
@@ -264,6 +267,8 @@
     box.appendChild(el("h3", "mono", `${source.toUpperCase()} · ${variable} · ${run}`));
     box.appendChild(el("span", "chip st-" + status, status));
 
+    const task = active.get(btn.dataset.id);
+    if (task) box.appendChild(el("p", "hint", "Backfill · " + task.status));
     if (!d) {
       box.appendChild(el("p", "hint", status === "missing"
         ? "No run record. The collector never started this run + variable (or the record was removed)."
